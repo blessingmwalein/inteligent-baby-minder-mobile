@@ -13,7 +13,7 @@ class AppConfig extends ChangeNotifier {
         return 'http://31.220.82.129:5002';
       case AppEnvironment.dev:
       default:
-        return 'http://localhost:3000';
+        return 'http://10.10.10.244:3000';
     }
   }
 

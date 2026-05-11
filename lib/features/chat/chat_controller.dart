@@ -74,12 +74,25 @@ class ChatController extends ChangeNotifier {
       final start = await apiClient.startChat(intent.intent);
       _sessionId = start.sessionId;
 
-      _messages.add(
-        ChatMessage(role: MessageRole.assistant, text: start.question),
-      );
       if (start.isFinal) {
+        final advice = start.advice ?? 'Monitor the baby closely.';
+        final triage = start.triageLevel ?? 'NORMAL';
+        _messages.add(
+          ChatMessage(
+            role: MessageRole.assistant,
+            text: '$advice\n\nTriage: $triage',
+          ),
+        );
         _messages.add(
           ChatMessage(role: MessageRole.system, text: 'Session ended.'),
+        );
+        await _saveHistory(advice, triage);
+        _sessionId = null;
+        _intent = null;
+        _firstUserMessage = null;
+      } else if (start.question != null) {
+        _messages.add(
+          ChatMessage(role: MessageRole.assistant, text: start.question!),
         );
       }
       _error = null;

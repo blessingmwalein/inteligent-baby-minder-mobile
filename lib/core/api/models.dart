@@ -46,24 +46,30 @@ class IntentResponse {
 }
 
 class StartChatResponse {
-  final String sessionId;
-  final String question;
+  final String? sessionId;
+  final String? question;
   final bool isFinal;
-  final String nodeId;
+  final String? nodeId;
+  final String? advice;
+  final String? triageLevel;
 
   StartChatResponse({
     required this.sessionId,
     required this.question,
     required this.isFinal,
     required this.nodeId,
+    required this.advice,
+    required this.triageLevel,
   });
 
   factory StartChatResponse.fromJson(Map<String, dynamic> json) {
     return StartChatResponse(
-      sessionId: json['sessionId'] as String,
-      question: json['question'] as String,
-      isFinal: json['isFinal'] as bool,
-      nodeId: json['nodeId'] as String,
+      sessionId: json['sessionId'] as String?,
+      question: json['question'] as String?,
+      isFinal: json['isFinal'] as bool? ?? false,
+      nodeId: json['nodeId'] as String?,
+      advice: json['advice'] as String?,
+      triageLevel: json['triageLevel'] as String?,
     );
   }
 }

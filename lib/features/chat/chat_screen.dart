@@ -32,6 +32,11 @@ class _ChatScreenState extends State<ChatScreen> {
         title: const Text('Baby Minder Chat'),
         actions: [
           IconButton(
+            tooltip: 'New session',
+            onPressed: chat.messages.isEmpty ? null : chat.reset,
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
             tooltip: 'History',
             onPressed: () {
               Navigator.of(context).push(
@@ -116,11 +121,6 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: chat.messages.isEmpty ? null : chat.reset,
-        icon: const Icon(Icons.refresh),
-        label: const Text('New session'),
       ),
     );
   }
