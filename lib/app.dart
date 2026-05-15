@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import 'core/api/api_client.dart';
 import 'core/config/app_config.dart';
 import 'core/storage/token_storage.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/theme_controller.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/chat/chat_controller.dart';
 import 'features/history/history_storage.dart';
@@ -15,39 +16,10 @@ class BabyMinderApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFC35C2F),
-        primary: const Color(0xFFC35C2F),
-        secondary: const Color(0xFF2E4F4F),
-        surface: const Color(0xFFFFFFFF),
-        background: const Color(0xFFF8F2EC),
-      ),
-      textTheme: GoogleFonts.playfairDisplayTextTheme().copyWith(
-        bodyLarge: GoogleFonts.sourceSans3(fontSize: 16, height: 1.4),
-        bodyMedium: GoogleFonts.sourceSans3(fontSize: 14, height: 1.4),
-        titleMedium: GoogleFonts.sourceSans3(fontWeight: FontWeight.w600),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: Colors.grey.shade300),
-        ),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFFC35C2F),
-          foregroundColor: Colors.white,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-    );
-
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AppConfig()),
+        ChangeNotifierProvider(create: (_) => ThemeController()..load()),
         ProxyProvider<AppConfig, ApiClient>(
           update: (_, config, previous) => ApiClient(config: config),
         ),
@@ -81,10 +53,29 @@ class BabyMinderApp extends StatelessWidget {
           },
         ),
       ],
-      child: MaterialApp(
-        title: 'Intelligent Baby Minder',
-        theme: theme,
-        home: const LandingScreen(),
+      child: Consumer<ThemeController>(
+        builder: (context, themeController, _) {
+          return MaterialApp(
+            title: 'Intelligent Baby Minder',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: themeController.mode,
+            home: const LandingScreen(),
+            builder: (context, child) {
+              // Clamp text scale to prevent layout overflow at extreme settings.
+              final mq = MediaQuery.of(context);
+              final clamped = mq.textScaler.clamp(
+                minScaleFactor: 0.85,
+                maxScaleFactor: 1.4,
+              );
+              return MediaQuery(
+                data: mq.copyWith(textScaler: clamped),
+                child: child ?? const SizedBox.shrink(),
+              );
+            },
+          );
+        },
       ),
     );
   }

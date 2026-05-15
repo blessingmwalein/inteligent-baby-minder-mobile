@@ -12,8 +12,7 @@ class AppConfig extends ChangeNotifier {
       case AppEnvironment.prod:
         return 'http://31.220.82.129:5002';
       case AppEnvironment.dev:
-      default:
-        return 'http://10.10.10.244:3000';
+        return 'http://127.0.0.1:3000';
     }
   }
 

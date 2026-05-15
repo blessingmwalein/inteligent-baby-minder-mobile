@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/motion.dart';
+import '../../core/theme/spacing.dart';
+import '../../widgets/app_banner.dart';
 import '../auth/auth_controller.dart';
 import '../history/history_screen.dart';
 import '../profile/profile_screen.dart';
 import 'chat_controller.dart';
+import 'widgets/chat_input_bar.dart';
+import 'widgets/chat_intro_hero.dart';
+import 'widgets/chat_message_bubble.dart';
+import 'widgets/chat_suggestion_chips.dart';
+import 'widgets/chat_typing_indicator.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -14,27 +22,93 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final _controller = TextEditingController();
+  final _inputController = TextEditingController();
+  final _scrollController = ScrollController();
+  bool _showScrollToBottom = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _scrollController.removeListener(_onScroll);
+    _inputController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    final distanceFromBottom = pos.maxScrollExtent - pos.pixels;
+    final shouldShow = distanceFromBottom > 200;
+    if (shouldShow != _showScrollToBottom) {
+      setState(() => _showScrollToBottom = shouldShow);
+    }
+  }
+
+  void _scrollToBottom({bool animated = true}) {
+    if (!_scrollController.hasClients) return;
+    final target = _scrollController.position.maxScrollExtent;
+    if (animated) {
+      _scrollController.animateTo(
+        target,
+        duration: AppMotion.base,
+        curve: AppMotion.emphasized,
+      );
+    } else {
+      _scrollController.jumpTo(target);
+    }
+  }
+
+  void _submitText(String text) {
+    final chat = context.read<ChatController>();
+    chat.submitMessage(text).then((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    });
+  }
+
+  Future<void> _confirmReset() async {
+    final chat = context.read<ChatController>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Start a new session?'),
+        content: const Text(
+          'This will save the current conversation to history and clear it.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('New session')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await chat.reset();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final chat = context.watch<ChatController>();
     final auth = context.watch<AuthController>();
+    final messages = chat.messages;
+    final showTypingIndicator = chat.isBusy &&
+        messages.isNotEmpty &&
+        messages.last.role == MessageRole.assistant &&
+        messages.last.text.isEmpty;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Baby Minder Chat'),
+        title: const Text('Baby Minder'),
         actions: [
           IconButton(
             tooltip: 'New session',
-            onPressed: chat.messages.isEmpty ? null : chat.reset,
-            icon: const Icon(Icons.refresh),
+            onPressed: messages.isEmpty ? null : _confirmReset,
+            icon: const Icon(Icons.refresh_rounded),
           ),
           IconButton(
             tooltip: 'History',
@@ -43,7 +117,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 MaterialPageRoute(builder: (_) => const HistoryScreen()),
               );
             },
-            icon: const Icon(Icons.history),
+            icon: const Icon(Icons.history_rounded),
           ),
           IconButton(
             tooltip: 'Profile',
@@ -52,112 +126,109 @@ class _ChatScreenState extends State<ChatScreen> {
                 MaterialPageRoute(builder: (_) => const ProfileScreen()),
               );
             },
-            icon: const Icon(Icons.account_circle),
+            icon: const Icon(Icons.account_circle_outlined),
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: chat.messages.length + 1,
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return _IntroCard(isGuest: !auth.isAuthenticated);
-                }
-
-                final message = chat.messages[index - 1];
-                final isUser = message.role == MessageRole.user;
-                final bubbleColor = isUser
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).colorScheme.surface;
-                final textColor = isUser
-                    ? Theme.of(context).colorScheme.onPrimary
-                    : Theme.of(context).colorScheme.onSurface;
-
-                return Align(
-                  alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    constraints: const BoxConstraints(maxWidth: 280),
-                    decoration: BoxDecoration(
-                      color: bubbleColor,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(message.text, style: TextStyle(color: textColor)),
+          Column(
+            children: [
+              Expanded(
+                child: messages.isEmpty
+                    ? _EmptyChat(
+                        onPromptTap: (prompt) {
+                          _inputController.text = prompt;
+                          _submitText(prompt);
+                        },
+                        isGuest: !auth.isAuthenticated,
+                      )
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.lg, vertical: AppSpacing.md,
+                        ),
+                        itemCount: messages.length + (showTypingIndicator ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (showTypingIndicator && index == messages.length) {
+                            return const ChatTypingIndicator();
+                          }
+                          final message = messages[index];
+                          final isLast = index == messages.length - 1;
+                          return ChatMessageBubble(
+                            message: message,
+                            showTimestamp: isLast,
+                            onRetry: message.status == MessageStatus.error
+                                ? () => chat.retryMessage(message.id)
+                                : null,
+                          );
+                        },
+                      ),
+              ),
+              if (chat.error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm,
                   ),
-                );
-              },
-            ),
-          ),
-          if (chat.error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(chat.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _send(chat),
-                    decoration: const InputDecoration(
-                      hintText: 'Describe what you are seeing...',
-                    ),
+                  child: AppBanner(
+                    message: chat.error!,
+                    kind: AppBannerKind.danger,
                   ),
                 ),
-                const SizedBox(width: 12),
-                IconButton(
-                  onPressed: chat.isBusy ? null : () => _send(chat),
-                  icon: const Icon(Icons.send),
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ],
-            ),
+              ChatInputBar(
+                controller: _inputController,
+                onSend: _submitText,
+                isBusy: chat.isBusy,
+              ),
+            ],
           ),
+          if (_showScrollToBottom)
+            Positioned(
+              bottom: 96,
+              right: AppSpacing.lg,
+              child: FloatingActionButton.small(
+                onPressed: () => _scrollToBottom(),
+                child: const Icon(Icons.keyboard_arrow_down_rounded),
+              ),
+            ),
         ],
       ),
     );
   }
-
-  void _send(ChatController chat) {
-    final text = _controller.text;
-    _controller.clear();
-    chat.submitMessage(text);
-  }
 }
 
-class _IntroCard extends StatelessWidget {
-  const _IntroCard({required this.isGuest});
-
+class _EmptyChat extends StatelessWidget {
+  const _EmptyChat({required this.onPromptTap, required this.isGuest});
+  final ValueChanged<String> onPromptTap;
   final bool isGuest;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            isGuest ? 'Guest session' : 'You are logged in',
-            style: Theme.of(context).textTheme.titleMedium,
+          const ChatIntroHero(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.sm,
+            ),
+            child: Text(
+              'Try one of these:',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Describe what you notice: crying, face cues, or skin issues. I will ask follow-up questions to guide you.',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
+          ChatSuggestionChips(onTap: onPromptTap),
+          const SizedBox(height: AppSpacing.lg),
+          if (isGuest)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: AppBanner(
+                message: 'You\'re chatting as a guest. Create an account to save your sessions across devices.',
+                kind: AppBannerKind.info,
+              ),
+            ),
+          const SizedBox(height: AppSpacing.xl),
         ],
       ),
     );

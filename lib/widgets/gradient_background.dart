@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/color_schemes.dart';
+
 class GradientBackground extends StatelessWidget {
   const GradientBackground({super.key, required this.child});
 
@@ -7,10 +9,13 @@ class GradientBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final semantic = context.semantic;
+    final isDark = scheme.brightness == Brightness.dark;
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFFF8F2EC), Color(0xFFF2E8DD)],
+          colors: [scheme.surface, semantic.surfaceMuted],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -20,12 +25,22 @@ class GradientBackground extends StatelessWidget {
           Positioned(
             top: -80,
             right: -60,
-            child: _SoftBlob(color: Color(0xFFFAE2C5), size: 220),
+            child: _SoftBlob(
+              color: isDark
+                  ? scheme.primaryContainer.withValues(alpha: 0.25)
+                  : scheme.primaryContainer.withValues(alpha: 0.6),
+              size: 220,
+            ),
           ),
           Positioned(
             bottom: -90,
             left: -40,
-            child: _SoftBlob(color: Color(0xFFE7E1D6), size: 240),
+            child: _SoftBlob(
+              color: isDark
+                  ? scheme.secondaryContainer.withValues(alpha: 0.2)
+                  : scheme.secondaryContainer.withValues(alpha: 0.5),
+              size: 240,
+            ),
           ),
           child,
         ],

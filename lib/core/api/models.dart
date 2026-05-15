@@ -3,11 +3,7 @@ class AuthUser {
   final String email;
   final String? name;
 
-  AuthUser({
-    required this.id,
-    required this.email,
-    required this.name,
-  });
+  AuthUser({required this.id, required this.email, required this.name});
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
     return AuthUser(
@@ -22,10 +18,7 @@ class AuthResponse {
   final String accessToken;
   final AuthUser user;
 
-  AuthResponse({
-    required this.accessToken,
-    required this.user,
-  });
+  AuthResponse({required this.accessToken, required this.user});
 
   factory AuthResponse.fromJson(Map<String, dynamic> json) {
     return AuthResponse(
@@ -35,67 +28,49 @@ class AuthResponse {
   }
 }
 
-class IntentResponse {
-  final String intent;
+class CreateSessionResponse {
+  CreateSessionResponse({required this.sessionId, required this.greeting});
+  final String sessionId;
+  final String greeting;
 
-  IntentResponse({required this.intent});
-
-  factory IntentResponse.fromJson(Map<String, dynamic> json) {
-    return IntentResponse(intent: json['intent'] as String);
-  }
-}
-
-class StartChatResponse {
-  final String? sessionId;
-  final String? question;
-  final bool isFinal;
-  final String? nodeId;
-  final String? advice;
-  final String? triageLevel;
-
-  StartChatResponse({
-    required this.sessionId,
-    required this.question,
-    required this.isFinal,
-    required this.nodeId,
-    required this.advice,
-    required this.triageLevel,
-  });
-
-  factory StartChatResponse.fromJson(Map<String, dynamic> json) {
-    return StartChatResponse(
-      sessionId: json['sessionId'] as String?,
-      question: json['question'] as String?,
-      isFinal: json['isFinal'] as bool? ?? false,
-      nodeId: json['nodeId'] as String?,
-      advice: json['advice'] as String?,
-      triageLevel: json['triageLevel'] as String?,
+  factory CreateSessionResponse.fromJson(Map<String, dynamic> json) {
+    return CreateSessionResponse(
+      sessionId: json['sessionId'] as String,
+      greeting: (json['greeting'] as String?) ?? '',
     );
   }
 }
 
-class ChatAnswerResponse {
-  final bool isFinal;
-  final String? question;
-  final String? nodeId;
-  final String? advice;
-  final String? triageLevel;
-
-  ChatAnswerResponse({
-    required this.isFinal,
-    this.question,
-    this.nodeId,
-    this.advice,
-    this.triageLevel,
+class ChatReply {
+  ChatReply({
+    required this.messageId,
+    required this.reply,
+    required this.triageLevel,
+    this.followUpQuestions,
+    this.topic,
+    this.safetyOverride = false,
+    this.degraded = false,
   });
 
-  factory ChatAnswerResponse.fromJson(Map<String, dynamic> json) {
-    return ChatAnswerResponse(
-      isFinal: json['isFinal'] as bool? ?? false,
-      question: json['question'] as String?,
-      nodeId: json['nodeId'] as String?,
-      advice: json['advice'] as String?,
-      triageLevel: json['triageLevel'] as String?,
+  final String messageId;
+  final String reply;
+  final String triageLevel;
+  final List<String>? followUpQuestions;
+  final String? topic;
+  final bool safetyOverride;
+  final bool degraded;
+
+  factory ChatReply.fromJson(Map<String, dynamic> json) {
+    return ChatReply(
+      messageId: (json['messageId'] as String?) ?? '',
+      reply: (json['reply'] as String?) ?? '',
+      triageLevel: (json['triageLevel'] as String?) ?? 'NORMAL',
+      followUpQuestions: (json['followUpQuestions'] as List?)
+          ?.whereType<String>()
+          .toList(),
+      topic: json['topic'] as String?,
+      safetyOverride: (json['safetyOverride'] as bool?) ?? false,
+      degraded: (json['degraded'] as bool?) ?? false,
     );
   }
 }

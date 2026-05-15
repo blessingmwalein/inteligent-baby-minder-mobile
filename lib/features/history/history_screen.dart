@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/spacing.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/triage_chip.dart';
 import 'history_entry.dart';
 import 'history_storage.dart';
 
@@ -13,6 +18,7 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   late Future<List<HistoryEntry>> _entriesFuture;
+  String _query = '';
 
   @override
   void initState() {
@@ -32,43 +38,108 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Session History'),
+        title: const Text('Session history'),
         actions: [
           IconButton(
-            tooltip: 'Clear history',
+            tooltip: 'Clear all',
             onPressed: () async {
-              await storage.clear();
-              _refresh();
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Clear history?'),
+                  content: const Text('All saved sessions will be removed from this device.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear')),
+                  ],
+                ),
+              );
+              if (ok == true) {
+                await storage.clear();
+                _refresh();
+              }
             },
-            icon: const Icon(Icons.delete_outline),
+            icon: const Icon(Icons.delete_outline_rounded),
           ),
         ],
       ),
-      body: FutureBuilder<List<HistoryEntry>>(
-        future: _entriesFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final entries = snapshot.data ?? [];
-          if (entries.isEmpty) {
-            return const Center(child: Text('No sessions saved yet.'));
-          }
-
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: entries.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              return _HistoryCard(
-                entry: entry,
-                onTap: () => _showDetails(entry),
-              );
-            },
-          );
-        },
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0,
+            ),
+            child: TextField(
+              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+              decoration: const InputDecoration(
+                hintText: 'Search sessions',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Expanded(
+            child: FutureBuilder<List<HistoryEntry>>(
+              future: _entriesFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final all = snapshot.data ?? [];
+                final entries = _query.isEmpty
+                    ? all
+                    : all.where((e) =>
+                        e.summary.toLowerCase().contains(_query) ||
+                        e.advice.toLowerCase().contains(_query)).toList();
+                if (entries.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    title: all.isEmpty ? 'No sessions yet' : 'No matches',
+                    body: all.isEmpty
+                        ? 'Once you chat with Baby Minder, sessions will show up here.'
+                        : 'Try a different search term.',
+                  );
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl,
+                  ),
+                  itemCount: entries.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
+                  itemBuilder: (context, index) {
+                    final entry = entries[index];
+                    return Dismissible(
+                      key: ValueKey(entry.id),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(AppRadii.lg),
+                        ),
+                        child: Icon(
+                          Icons.delete_outline_rounded,
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                      ),
+                      onDismissed: (_) async {
+                        // Local storage doesn't support delete-by-id today; clear-and-recreate
+                        final remaining = await storage.fetchEntries();
+                        await storage.clear();
+                        for (final e in remaining.where((e) => e.id != entry.id)) {
+                          await storage.addEntry(e);
+                        }
+                        _refresh();
+                      },
+                      child: _HistoryCard(entry: entry, onTap: () => _showDetails(entry)),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -76,23 +147,40 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void _showDetails(HistoryEntry entry) {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      isScrollControlled: true,
       builder: (_) {
         return Padding(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.xl, AppSpacing.lg, AppSpacing.xl,
+            MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Session details', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 12),
-              _DetailRow(label: 'Intent', value: entry.intent),
-              _DetailRow(label: 'Triage', value: entry.triageLevel),
-              _DetailRow(label: 'Summary', value: entry.summary),
-              const SizedBox(height: 8),
-              Text(entry.advice, style: Theme.of(context).textTheme.bodyMedium),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.summary,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  TriageChip(level: entry.triageLevel),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                DateFormat('MMM d, yyyy • h:mm a').format(entry.createdAt),
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                entry.advice.isEmpty ? '(No advice recorded)' : entry.advice,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
             ],
           ),
         );
@@ -109,70 +197,53 @@ class _HistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    final t = Theme.of(context).textTheme;
+    return AppCard(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(entry.summary, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text('Intent: ${entry.intent} • ${entry.triageLevel}'),
-            const SizedBox(height: 6),
-            Text(
-              _formatDate(entry.createdAt),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _formatDate(DateTime date) {
-    final month = _twoDigits(date.month);
-    final day = _twoDigits(date.day);
-    final hour = _twoDigits(date.hour);
-    final minute = _twoDigits(date.minute);
-    return '${date.year}-$month-$day $hour:$minute';
-  }
-
-  String _twoDigits(int value) => value.toString().padLeft(2, '0');
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 80,
-            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  entry.summary,
+                  style: t.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              TriageChip(level: entry.triageLevel, compact: true),
+            ],
           ),
-          Expanded(child: Text(value)),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            _relative(entry.createdAt),
+            style: t.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (entry.advice.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              entry.advice,
+              style: t.bodyMedium,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  String _relative(DateTime date) {
+    final diff = DateTime.now().difference(date);
+    if (diff.inMinutes < 1) return 'just now';
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return DateFormat('MMM d, yyyy').format(date);
   }
 }

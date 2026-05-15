@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
-import '../../core/config/app_config.dart';
+import '../../core/theme/spacing.dart';
+import '../../widgets/app_avatar.dart';
+import '../../widgets/app_button.dart';
 import '../../widgets/gradient_background.dart';
-import '../../widgets/primary_button.dart';
 import '../auth/login_screen.dart';
 import '../auth/signup_screen.dart';
 import '../chat/chat_screen.dart';
@@ -13,111 +14,75 @@ class LandingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final config = context.watch<AppConfig>();
-
+    final t = Theme.of(context).textTheme;
     return Scaffold(
       body: GradientBackground(
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(AppSpacing.xl),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 18),
+                const SizedBox(height: AppSpacing.lg),
+                const AppAvatar(
+                  kind: AppAvatarKind.assistant,
+                  size: AppAvatarSize.lg,
+                )
+                    .animate()
+                    .fadeIn(duration: 400.ms)
+                    .scale(begin: const Offset(0.85, 0.85)),
+                const SizedBox(height: AppSpacing.xl),
+                Text('Intelligent Baby Minder', style: t.displaySmall)
+                    .animate()
+                    .fadeIn(duration: 400.ms, delay: 100.ms)
+                    .slideY(begin: 0.05, end: 0),
+                const SizedBox(height: AppSpacing.md),
                 Text(
-                  'Intelligent Baby Minder',
-                  style: Theme.of(context).textTheme.displaySmall,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'A calm, guided way to understand your baby\'s cues, even without data.',
-                  style: Theme.of(context).textTheme.bodyLarge,
-                ),
+                  "A calm, evidence-aware companion for your baby's first three years.",
+                  style: t.bodyLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ).animate().fadeIn(duration: 400.ms, delay: 200.ms),
                 const Spacer(),
-                _EnvironmentToggle(config: config),
-                const SizedBox(height: 16),
-                PrimaryButton(
-                  label: 'Continue as Guest',
+                AppButton(
+                  label: 'Continue as guest',
+                  variant: AppButtonVariant.primary,
+                  size: AppButtonSize.lg,
+                  fullWidth: true,
+                  icon: Icons.arrow_forward_rounded,
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const ChatScreen()),
                     );
                   },
                 ),
-                const SizedBox(height: 12),
-                OutlinedButton(
+                const SizedBox(height: AppSpacing.md),
+                AppButton(
+                  label: 'Log in',
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.lg,
+                  fullWidth: true,
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const LoginScreen()),
                     );
                   },
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: const SizedBox(
-                    width: double.infinity,
-                    child: Text('Login', textAlign: TextAlign.center),
-                  ),
                 ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const SignupScreen()),
-                    );
-                  },
-                  child: const Text('Create Account'),
+                const SizedBox(height: AppSpacing.sm),
+                Center(
+                  child: TextButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const SignupScreen()),
+                      );
+                    },
+                    child: const Text('Create account'),
+                  ),
                 ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _EnvironmentToggle extends StatelessWidget {
-  const _EnvironmentToggle({required this.config});
-
-  final AppConfig config;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.public, size: 18),
-          const SizedBox(width: 8),
-          const Text('Environment'),
-          const Spacer(),
-          DropdownButton<AppEnvironment>(
-            value: config.environment,
-            underline: const SizedBox.shrink(),
-            items: const [
-              DropdownMenuItem(
-                value: AppEnvironment.dev,
-                child: Text('Dev'),
-              ),
-              DropdownMenuItem(
-                value: AppEnvironment.prod,
-                child: Text('Prod'),
-              ),
-            ],
-            onChanged: (value) {
-              if (value == null) return;
-              config.setEnvironment(value);
-            },
-          ),
-        ],
       ),
     );
   }

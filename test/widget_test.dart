@@ -1,30 +1,46 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:inteligent_baby_mobile/main.dart';
+import 'package:inteligent_baby_mobile/core/theme/app_theme.dart';
+import 'package:inteligent_baby_mobile/widgets/app_button.dart';
+import 'package:inteligent_baby_mobile/widgets/triage_chip.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('AppButton renders its label and responds to taps', (tester) async {
+    var pressed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Center(
+            child: AppButton(
+              label: 'Send',
+              onPressed: () => pressed++,
+            ),
+          ),
+        ),
+      ),
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('Send'), findsOneWidget);
+    await tester.tap(find.text('Send'));
+    expect(pressed, 1);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('TriageChip renders semantic labels per level', (tester) async {
+    for (final entry in {
+      'NORMAL': 'Normal',
+      'CONSULT_DOCTOR': 'Consult',
+      'URGENT': 'Urgent',
+      'EMERGENCY': 'Emergency',
+    }.entries) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(body: TriageChip(level: entry.key)),
+        ),
+      );
+      expect(find.text(entry.value), findsOneWidget);
+    }
   });
 }

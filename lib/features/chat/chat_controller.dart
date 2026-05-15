@@ -1,18 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
-import '../../core/api/models.dart';
+import '../../core/api/api_exception.dart';
 import '../history/history_entry.dart';
 import '../history/history_storage.dart';
+import 'chat_message.dart';
 
-enum MessageRole { user, assistant, system }
-
-class ChatMessage {
-  ChatMessage({required this.role, required this.text});
-
-  final MessageRole role;
-  final String text;
-}
+export 'chat_message.dart';
 
 class ChatController extends ChangeNotifier {
   ChatController({required this.apiClient, required this.historyStorage});
@@ -22,24 +16,16 @@ class ChatController extends ChangeNotifier {
 
   final List<ChatMessage> _messages = [];
   String? _sessionId;
-  String? _intent;
   String? _firstUserMessage;
   bool _isBusy = false;
   String? _error;
+  String _lastTriage = 'NORMAL';
 
   List<ChatMessage> get messages => List.unmodifiable(_messages);
   bool get isBusy => _isBusy;
   String? get error => _error;
   bool get hasSession => _sessionId != null;
-
-  void reset() {
-    _messages.clear();
-    _sessionId = null;
-    _intent = null;
-    _firstUserMessage = null;
-    _error = null;
-    notifyListeners();
-  }
+  String? get sessionId => _sessionId;
 
   void updateApiClient(ApiClient client) {
     apiClient = client;
@@ -51,90 +37,123 @@ class ChatController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> reset() async {
+    if (_sessionId != null && _firstUserMessage != null) {
+      await _saveHistory();
+    }
+    _messages.clear();
+    _sessionId = null;
+    _firstUserMessage = null;
+    _error = null;
+    _lastTriage = 'NORMAL';
+    notifyListeners();
+  }
+
   Future<void> submitMessage(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _isBusy) return;
-
-    _messages.add(ChatMessage(role: MessageRole.user, text: trimmed));
     _firstUserMessage ??= trimmed;
+    final userMsg = ChatMessage(
+      id: _generateId(),
+      role: MessageRole.user,
+      text: trimmed,
+      createdAt: DateTime.now(),
+      status: MessageStatus.sending,
+    );
+    _messages.add(userMsg);
+    _error = null;
     notifyListeners();
 
+    await _ensureSession();
     if (_sessionId == null) {
-      await _startFlow(trimmed);
-    } else {
-      await _continueFlow(trimmed);
+      userMsg.status = MessageStatus.error;
+      userMsg.errorMessage = _error;
+      notifyListeners();
+      return;
     }
+
+    userMsg.status = MessageStatus.sent;
+    await _send(userMsg);
   }
 
-  Future<void> _startFlow(String message) async {
+  Future<void> retryMessage(String userMessageId) async {
+    final index = _messages.indexWhere((m) => m.id == userMessageId);
+    if (index == -1 || _isBusy) return;
+    final msg = _messages[index];
+    if (msg.role != MessageRole.user) return;
+    // Drop any failed assistant placeholder after this user message
+    if (index + 1 < _messages.length && _messages[index + 1].role == MessageRole.assistant) {
+      _messages.removeAt(index + 1);
+    }
+    msg.status = MessageStatus.sending;
+    msg.errorMessage = null;
+    _error = null;
+    notifyListeners();
+    await _ensureSession();
+    if (_sessionId == null) {
+      msg.status = MessageStatus.error;
+      msg.errorMessage = _error;
+      notifyListeners();
+      return;
+    }
+    msg.status = MessageStatus.sent;
+    await _send(msg);
+  }
+
+  Future<void> _ensureSession() async {
+    if (_sessionId != null) return;
     _setBusy(true);
     try {
-      final intent = await apiClient.detectIntent(message);
-      _intent = intent.intent;
-      final start = await apiClient.startChat(intent.intent);
-      _sessionId = start.sessionId;
-
-      if (start.isFinal) {
-        final advice = start.advice ?? 'Monitor the baby closely.';
-        final triage = start.triageLevel ?? 'NORMAL';
-        _messages.add(
-          ChatMessage(
-            role: MessageRole.assistant,
-            text: '$advice\n\nTriage: $triage',
-          ),
-        );
-        _messages.add(
-          ChatMessage(role: MessageRole.system, text: 'Session ended.'),
-        );
-        await _saveHistory(advice, triage);
-        _sessionId = null;
-        _intent = null;
-        _firstUserMessage = null;
-      } else if (start.question != null) {
-        _messages.add(
-          ChatMessage(role: MessageRole.assistant, text: start.question!),
-        );
-      }
+      final created = await apiClient.createChatSession();
+      _sessionId = created.sessionId;
       _error = null;
-    } catch (error) {
-      _error = error.toString();
+    } on ApiException catch (e) {
+      _error = e.userMessage;
+    } catch (e) {
+      _error = 'Could not start a chat session. $e';
     } finally {
       _setBusy(false);
     }
   }
 
-  Future<void> _continueFlow(String message) async {
+  Future<void> _send(ChatMessage userMessage) async {
+    final placeholder = ChatMessage(
+      id: _generateId(),
+      role: MessageRole.assistant,
+      text: '',
+      createdAt: DateTime.now(),
+      status: MessageStatus.sending,
+    );
+    _messages.add(placeholder);
     _setBusy(true);
     try {
-      final response = await apiClient.answerChat(
+      final reply = await apiClient.sendChatMessage(
         sessionId: _sessionId!,
-        answer: message,
+        content: userMessage.text,
       );
-
-      if (response.isFinal) {
-        final triage = response.triageLevel ?? 'NORMAL';
-        final advice = response.advice ?? 'Monitor the baby closely.';
-        _messages.add(
-          ChatMessage(
-            role: MessageRole.assistant,
-            text: '$advice\n\nTriage: $triage',
-          ),
-        );
-        _messages.add(
-          ChatMessage(role: MessageRole.system, text: 'Session ended.'),
-        );
-        await _saveHistory(advice, triage);
-        _sessionId = null;
-        _intent = null;
-        _firstUserMessage = null;
-      } else if (response.question != null) {
-        _messages.add(
-          ChatMessage(role: MessageRole.assistant, text: response.question!),
-        );
-      }
+      placeholder
+        ..text = reply.reply
+        ..status = MessageStatus.sent
+        ..triageLevel = reply.triageLevel
+        ..followUpQuestions = reply.followUpQuestions
+        ..safetyOverride = reply.safetyOverride
+        ..degraded = reply.degraded;
+      _lastTriage = reply.triageLevel;
       _error = null;
-    } catch (error) {
-      _error = error.toString();
+    } on ApiException catch (e) {
+      placeholder
+        ..status = MessageStatus.error
+        ..errorMessage = e.userMessage;
+      userMessage.status = MessageStatus.error;
+      userMessage.errorMessage = e.userMessage;
+      _error = e.userMessage;
+    } catch (e) {
+      placeholder
+        ..status = MessageStatus.error
+        ..errorMessage = e.toString();
+      userMessage.status = MessageStatus.error;
+      userMessage.errorMessage = e.toString();
+      _error = e.toString();
     } finally {
       _setBusy(false);
     }
@@ -145,17 +164,32 @@ class ChatController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _saveHistory(String advice, String triage) async {
-    final summary = _firstUserMessage ?? 'Session summary';
-    final intent = _intent ?? 'UNKNOWN';
-    final entry = HistoryEntry(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
-      createdAt: DateTime.now(),
-      intent: intent,
-      summary: summary,
-      advice: advice,
-      triageLevel: triage,
+  Future<void> _saveHistory() async {
+    final summary = _firstUserMessage;
+    if (summary == null || _sessionId == null) return;
+    final lastAssistant = _messages.lastWhere(
+      (m) => m.role == MessageRole.assistant && m.status == MessageStatus.sent,
+      orElse: () => ChatMessage(
+        id: '',
+        role: MessageRole.assistant,
+        text: '',
+        createdAt: DateTime.now(),
+      ),
     );
-    await historyStorage.addEntry(entry);
+    final entry = HistoryEntry(
+      id: _sessionId!,
+      createdAt: DateTime.now(),
+      intent: 'CHAT',
+      summary: summary,
+      advice: lastAssistant.text.isEmpty ? '' : lastAssistant.text,
+      triageLevel: _lastTriage,
+    );
+    try {
+      await historyStorage.addEntry(entry);
+    } catch (_) {
+      // Non-fatal — history is local cache only.
+    }
   }
+
+  String _generateId() => DateTime.now().microsecondsSinceEpoch.toString();
 }

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/spacing.dart';
+import '../../widgets/app_banner.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_text_field.dart';
 import '../../widgets/gradient_background.dart';
-import '../../widgets/primary_button.dart';
 import '../chat/chat_screen.dart';
 import 'auth_controller.dart';
 import 'signup_screen.dart';
@@ -17,6 +20,8 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  String? _emailError;
+  String? _passwordError;
 
   @override
   void dispose() {
@@ -25,60 +30,83 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  bool _validate() {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    setState(() {
+      _emailError = !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)
+          ? 'Enter a valid email'
+          : null;
+      _passwordError = password.length < 6 ? 'Min 6 characters' : null;
+    });
+    return _emailError == null && _passwordError == null;
+  }
+
+  Future<void> _submit(AuthController auth) async {
+    if (!_validate()) return;
+    final ok = await auth.login(_emailController.text.trim(), _passwordController.text);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const ChatScreen()),
+        (route) => false,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
 
     return Scaffold(
+      appBar: AppBar(),
+      extendBodyBehindAppBar: true,
       body: GradientBackground(
         child: SafeArea(
           child: ListView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(AppSpacing.xl),
             children: [
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.lg),
               Text('Welcome back', style: Theme.of(context).textTheme.headlineLarge),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               Text(
-                'Login to save your sessions and get personalized support.',
-                style: Theme.of(context).textTheme.bodyLarge,
+                'Log in to keep your sessions synced across devices.',
+                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
-              const SizedBox(height: 24),
-              TextField(
+              const SizedBox(height: AppSpacing.xl),
+              AppTextField(
+                label: 'Email',
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email'),
+                prefixIcon: Icons.mail_outline,
+                errorText: _emailError,
               ),
-              const SizedBox(height: 12),
-              TextField(
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                label: 'Password',
                 controller: _passwordController,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Password'),
+                obscure: true,
+                prefixIcon: Icons.lock_outline,
+                errorText: _passwordError,
               ),
-              const SizedBox(height: 20),
-              if (auth.error != null)
-                Text(auth.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              const SizedBox(height: 12),
-              PrimaryButton(
-                label: 'Login',
-                isBusy: auth.isLoading,
-                onPressed: () async {
-                  final ok = await auth.login(
-                    _emailController.text,
-                    _passwordController.text,
-                  );
-                  if (!context.mounted) return;
-                  if (ok) {
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(builder: (_) => const ChatScreen()),
-                      (route) => false,
-                    );
-                  }
-                },
+              const SizedBox(height: AppSpacing.lg),
+              if (auth.error != null) ...[
+                AppBanner(message: auth.error!, kind: AppBannerKind.danger),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              AppButton(
+                label: 'Log in',
+                isLoading: auth.isLoading,
+                fullWidth: true,
+                size: AppButtonSize.lg,
+                onPressed: () => _submit(auth),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               TextButton(
                 onPressed: () {
-                  Navigator.of(context).push(
+                  Navigator.of(context).pushReplacement(
                     MaterialPageRoute(builder: (_) => const SignupScreen()),
                   );
                 },
@@ -86,8 +114,9 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               TextButton(
                 onPressed: () {
-                  Navigator.of(context).push(
+                  Navigator.of(context).pushAndRemoveUntil(
                     MaterialPageRoute(builder: (_) => const ChatScreen()),
+                    (r) => false,
                   );
                 },
                 child: const Text('Continue as guest'),
