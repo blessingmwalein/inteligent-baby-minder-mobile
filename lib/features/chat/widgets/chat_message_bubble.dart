@@ -61,12 +61,24 @@ class ChatMessageBubble extends StatelessWidget {
             TriageChip(level: message.triageLevel!),
             const SizedBox(height: AppSpacing.sm),
           ],
-          if (isUser)
-            Text(
-              message.text,
-              style: TextStyle(color: textColor, fontSize: 15, height: 1.4),
-            )
-          else
+          if (isUser) ...[
+            if (message.imageBytes != null) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                child: Image.memory(
+                  message.imageBytes!,
+                  width: 220,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              if (message.text.isNotEmpty) const SizedBox(height: AppSpacing.sm),
+            ],
+            if (message.text.isNotEmpty)
+              Text(
+                message.text,
+                style: TextStyle(color: textColor, fontSize: 15, height: 1.4),
+              ),
+          ] else
             MarkdownBody(
               data: message.text.isEmpty ? '…' : message.text,
               styleSheet: MarkdownStyleSheet(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/motion.dart';
@@ -67,6 +68,13 @@ class _ChatScreenState extends State<ChatScreen> {
   void _submitText(String text) {
     final chat = context.read<ChatController>();
     chat.submitMessage(text).then((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    });
+  }
+
+  void _submitWithImage(String text, XFile image) {
+    final chat = context.read<ChatController>();
+    chat.submitMessageWithImage(text, image).then((_) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
     });
   }
@@ -178,6 +186,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ChatInputBar(
                 controller: _inputController,
                 onSend: _submitText,
+                onSendWithImage: _submitWithImage,
                 isBusy: chat.isBusy,
               ),
             ],

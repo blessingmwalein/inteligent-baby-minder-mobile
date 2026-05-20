@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_exception.dart';
@@ -76,6 +77,36 @@ class ChatController extends ChangeNotifier {
     await _send(userMsg);
   }
 
+  Future<void> submitMessageWithImage(String text, XFile imageFile) async {
+    if (_isBusy) return;
+    final label = text.trim().isNotEmpty ? text.trim() : 'Image';
+    _firstUserMessage ??= label;
+
+    final imageBytes = await imageFile.readAsBytes();
+    final userMsg = ChatMessage(
+      id: _generateId(),
+      role: MessageRole.user,
+      text: text.trim(),
+      imageBytes: imageBytes,
+      createdAt: DateTime.now(),
+      status: MessageStatus.sending,
+    );
+    _messages.add(userMsg);
+    _error = null;
+    notifyListeners();
+
+    await _ensureSession();
+    if (_sessionId == null) {
+      userMsg.status = MessageStatus.error;
+      userMsg.errorMessage = _error;
+      notifyListeners();
+      return;
+    }
+
+    userMsg.status = MessageStatus.sent;
+    await _sendWithImage(userMsg, imageFile);
+  }
+
   Future<void> retryMessage(String userMessageId) async {
     final index = _messages.indexWhere((m) => m.id == userMessageId);
     if (index == -1 || _isBusy) return;
@@ -130,6 +161,50 @@ class ChatController extends ChangeNotifier {
       final reply = await apiClient.sendChatMessage(
         sessionId: _sessionId!,
         content: userMessage.text,
+      );
+      placeholder
+        ..text = reply.reply
+        ..status = MessageStatus.sent
+        ..triageLevel = reply.triageLevel
+        ..followUpQuestions = reply.followUpQuestions
+        ..safetyOverride = reply.safetyOverride
+        ..degraded = reply.degraded;
+      _lastTriage = reply.triageLevel;
+      _error = null;
+    } on ApiException catch (e) {
+      placeholder
+        ..status = MessageStatus.error
+        ..errorMessage = e.userMessage;
+      userMessage.status = MessageStatus.error;
+      userMessage.errorMessage = e.userMessage;
+      _error = e.userMessage;
+    } catch (e) {
+      placeholder
+        ..status = MessageStatus.error
+        ..errorMessage = e.toString();
+      userMessage.status = MessageStatus.error;
+      userMessage.errorMessage = e.toString();
+      _error = e.toString();
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> _sendWithImage(ChatMessage userMessage, XFile imageFile) async {
+    final placeholder = ChatMessage(
+      id: _generateId(),
+      role: MessageRole.assistant,
+      text: '',
+      createdAt: DateTime.now(),
+      status: MessageStatus.sending,
+    );
+    _messages.add(placeholder);
+    _setBusy(true);
+    try {
+      final reply = await apiClient.sendChatMessageWithImage(
+        sessionId: _sessionId!,
+        content: userMessage.text,
+        imageFile: imageFile,
       );
       placeholder
         ..text = reply.reply

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 enum MessageRole { user, assistant, system }
 enum MessageStatus { sending, sent, error }
 
@@ -13,6 +15,7 @@ class ChatMessage {
     this.safetyOverride = false,
     this.degraded = false,
     this.errorMessage,
+    this.imageBytes,
   });
 
   final String id;
@@ -25,4 +28,5 @@ class ChatMessage {
   bool safetyOverride;
   bool degraded;
   String? errorMessage;
+  Uint8List? imageBytes;
 }

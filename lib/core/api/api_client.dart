@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../config/app_config.dart';
 import 'api_exception.dart';
@@ -65,6 +67,44 @@ class ApiClient {
       'content': content,
     });
     return ChatReply.fromJson(response);
+  }
+
+  Future<ChatReply> sendChatMessageWithImage({
+    required String sessionId,
+    required String content,
+    required XFile imageFile,
+  }) async {
+    final uri = Uri.parse('${config.baseUrl}/api/chat/sessions/$sessionId/messages/image');
+    final request = http.MultipartRequest('POST', uri);
+
+    if (_token != null && _token!.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $_token';
+    }
+
+    if (content.trim().isNotEmpty) {
+      request.fields['content'] = content.trim();
+    }
+
+    final bytes = await imageFile.readAsBytes();
+    final mimeType = imageFile.mimeType ?? _mimeFromPath(imageFile.path) ?? 'image/jpeg';
+    request.files.add(http.MultipartFile.fromBytes(
+      'image',
+      bytes,
+      filename: imageFile.name,
+      contentType: MediaType.parse(mimeType),
+    ));
+
+    try {
+      final streamed = await request.send().timeout(const Duration(seconds: 45));
+      final response = await http.Response.fromStream(streamed);
+      return ChatReply.fromJson(_handleResponse(response));
+    } on SocketException catch (e) {
+      throw ApiException(0, e.message, type: ApiErrorType.network);
+    } on TimeoutException {
+      throw ApiException(0, 'Request timed out', type: ApiErrorType.timeout);
+    } on http.ClientException catch (e) {
+      throw ApiException(0, e.message, type: ApiErrorType.network);
+    }
   }
 
   Future<void> deleteChatSession(String sessionId) async {
@@ -133,5 +173,18 @@ class ApiClient {
     final decoded = jsonDecode(response.body);
     if (decoded is Map<String, dynamic>) return decoded;
     throw ApiException(response.statusCode, 'Invalid response payload');
+  }
+
+  String? _mimeFromPath(String path) {
+    final ext = path.split('.').last.toLowerCase();
+    const map = {
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'png': 'image/png',
+      'webp': 'image/webp',
+      'heic': 'image/heic',
+      'heif': 'image/heif',
+    };
+    return map[ext];
   }
 }
